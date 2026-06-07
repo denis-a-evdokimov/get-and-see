@@ -71,6 +71,8 @@ The decision to (a) fix #25 before v1.0, or (b) consciously accept the limitatio
 
 ## Phase B — deferred (gated on the Sprint 3 dev PR)
 
+> **Update 2026-06-08 — these are no longer deferred.** All three were executed in the **Phase B re-acceptance** section at the bottom of this document (B-1 published-EXE smoke ✅, B-2 long-path ⚠️ PASS-core + [#39](https://github.com/denis-a-evdokimov/get-and-see/issues/39), B-3 `--verify-hash` ✅), together with the **B-4 cable-unplug re-test of #25 (❌ FAIL → [#38](https://github.com/denis-a-evdokimov/get-and-see/issues/38))** and **B-5 read-only re-confirmation ✅**. See **“Phase B re-acceptance”** below for the authoritative, current verdict.
+
 #21 also asks, *"after the dev Sprint 3 PR merges,"* to verify the new code. **Sprint 3 application code is not yet on `main`** — only the planning PR (#22) merged; the published EXE has no `--verify-hash`. These are **pending**, not failures:
 
 - ◻️ **Long-path** (`\\?\` prefix) handling on a deep/long destination path
@@ -94,5 +96,53 @@ No other defects found. The read-only contract, atomic-write/journal data-integr
 - This sign-off rides on **`feature/qa-2`**, opened as a PR. **I do not merge** (mine or the dev PR) and **I do not fix** #25 — that's the dev team on a hotfix branch.
 - **Gate status: BLOCKED on #25.** Your call: fix #25 before v1.0, or consciously accept the disconnect-hang limitation and re-scope the gate (document it as a known limitation). Either is a producer/CEO decision; QA's verdict is that the gate as written is not passed.
 - Everything else needed for v1.0 from a *behavioral* standpoint is green and evidenced above. Once #25 is resolved I can re-verify the unplug path + run Phase B quickly.
+
+— Ivy, QA
+
+---
+---
+
+# Phase B re-acceptance (after #25 fix PR #33 merged) — 2026-06-08
+
+**Owner:** Ivy (QA Engineer)
+**Binary under test:** the real shippable artifact — `dotnet publish src/GetAndSee.Cli -c Release -r win-x64` → self-contained `get-and-see.exe` (native AFC DLLs alongside), built from `feature/qa-2` @ merge of `origin/main` (`12dda62`, carries the #25 fix `8934e3c`).
+**Device:** iPhone 12 Pro (`iPhone13,3`), iOS 26.5 — unlocked, trusted, over USB. `/DCIM/` = **27,478 files / 269.1 GB**.
+**Method:** all QA artifacts under `E:\src\qa-stage2\` (outside the repo); SAFETY RULE #0 governs — nothing was ever written to the device.
+
+## Verdict: ❌ BLOCKED
+
+**4 of 5 Phase B checks pass. B-4 (the #25 unplug re-test — the whole reason for this re-acceptance) FAILS on hardware**, reproduced twice. Filed as **[#38](https://github.com/denis-a-evdokimov/get-and-see/issues/38)**. A second, non-gating defect was found in B-2 and filed as **[#39](https://github.com/denis-a-evdokimov/get-and-see/issues/39)**. **Data safety and the read-only contract are fully intact** — this is a robustness failure, not data loss — but a *named* gate criterion fails, so v1.0 cannot be tagged.
+
+## Results
+
+| # | Check | Result | Evidence |
+|---|-------|--------|----------|
+| **B-1** | Published-EXE smoke (`--help`, `status --dest <archive>`) | ✅ **PASS** | Self-contained EXE self-extracts the native AFC DLLs and runs; `--help` exit 0 (lists `copy`/`status`); `status` against an existing 4,456-file archive prints the summary, exit 0. |
+| **B-2** | Long-path (> 260 chars) copy + read-back | ⚠️ **PASS (core) + filed [#39](https://github.com/denis-a-evdokimov/get-and-see/issues/39)** | At dest root 233 chars: **498 files copied, deepest final path 265 chars, read back via `\\?\` with SHA-256 verified** — media long-path (R6) genuinely works. **But** a deeper root crashes with an **unhandled `SqliteException` (SQLITE_CANTOPEN)** *before any copy* — the journal DB path (and `-wal`/`-shm`) isn't routed through `LongPath.ToExtended` (`TransferJournal.Open`/`OpenReadOnly`). Data-safe (crash precedes any write). → **#39**, `severity:major`. |
+| **B-3** | `--verify-hash` populates sha256; plain run leaves it NULL; not slowed | ✅ **PASS** | `--verify-hash` run: **229/229 done rows carry a 64-hex sha256, 0 NULL**; stored hash == independent `Get-FileHash` (match). Plain run: **233/233 done rows sha256 NULL**. Overhead on the **byte-identical** first-229 set (1120.7 MB): hash 37 s vs plain 36 s = **2.8 %** (noise). Read-only upheld. |
+| **B-4** | **THE #25 UNPLUG RE-TEST** — detect within `--read-timeout`, clean **exit 3**, NO indefinite hang | ❌ **FAIL → [#38](https://github.com/denis-a-evdokimov/get-and-see/issues/38)** | See timings below. On a real cable pull the tool **busy-spins at 100 % CPU indefinitely**, never prints a disconnect message, never writes `summary.txt`, never exits — force-kill required. Reproduced **2/2**. |
+| **B-5** | Read-only re-confirmation — `/DCIM/` unchanged | ✅ **PASS** | Before **27,478 files / 269.1 GB**; after (328 files copied across 2 interrupted runs + a real unplug) **27,478 files / 269.1 GB** — byte-for-byte identical. Independent dry-run probes *during* the hangs returned “No iPhone detected”, confirming nothing was written to the device. SAFETY RULE #0 upheld. |
+
+## B-4 — the #25 unplug re-test (detail)
+
+The unplug hang #25 set out to fix **still occurs on hardware**, in a new and arguably worse form: a **100 % CPU busy-spin / livelock** instead of the original idle block.
+
+- **Run #1** (physical unplug): output froze; process kept running **> 10 minutes** at ~100 % CPU (cpu 276 s → 420 s across the freeze), `summary.txt` never written, no exit code, **force-kill required**. (Sequence timing was loose, so it was re-run cleanly.)
+- **Run #2** (clean redo, auto-timing monitor): streamed to 128 `[done]`, cable pulled, output **froze at 00:10:30**; **45 s later still no exit**; independent probe confirmed *“No iPhone detected”* (cable genuinely out); process **still spinning at 100 % CPU 78 s+ after the freeze**; `summary.txt` absent, no exit code. **Force-kill required.**
+- **Expected:** within ~`--read-timeout` (15 s) a disconnect message, `summary.txt`, **exit 3**, resumable. **Actual:** never exits, 100 % CPU, exit code never emitted.
+- **Why unit tests miss it:** `DeviceWatchdogTests` (104/104 green) race a *mocked stall* on a virtual clock; the real failure is a *busy-spin* on a yanked transport where the native call returns fast/looping so the inactivity timer never fires. See #38 for the suspected read-loop / connection-fatal-mapping gap.
+
+### Data safety after the hang — intact (resume proof)
+- Post force-kill: journal **128 done + 1 in_progress**, **0 `.partial` orphans** in the final tree (lone `.partial` confined to `.get-and-see-tmp` staging).
+- Re-running the same command **skipped the 128 done (no re-stream), re-copied the interrupted file, and continued to 328 done with 0 failures** — **zero data loss**, resume contract holds.
+
+## Issues filed
+- **[#38](https://github.com/denis-a-evdokimov/get-and-see/issues/38)** — *USB unplug now busy-spins at 100 % CPU forever (no exit 3); #25 unplug hang persists on hardware.* `bug`, `severity:major`, `area:device`. **Gate-blocking for #21.** (#25 is closed; filed fresh because the manifestation differs — livelock vs idle block.)
+- **[#39](https://github.com/denis-a-evdokimov/get-and-see/issues/39)** — *Long-path destination crashes copy/status with unhandled `SqliteException`; journal DB path not routed through `LongPath.ToExtended`.* `bug`, `severity:major`, `area:journal`. Not gate-blocking, but a real R6 gap.
+
+## For the Producer (Remy) / CEO
+- **Gate status: ❌ BLOCKED on #38.** The #25 fix passes code review and 104/104 unit tests but **does not hold on real hardware** — the unplug still hangs (now a 100 % CPU livelock). I do **not** cut the v1.0 tag and I do **not** merge — that's your call.
+- **Not a data-safety regression:** read-only contract upheld (B-5), journal resumable, zero data loss. The failure is responsiveness/robustness — but it fails a *named* #21 criterion, so QA cannot pass the gate.
+- Recommend: dev team takes **#38** on a hotfix branch (suspect the read-loop return-value handling / connection-fatal AFC mapping under a real disconnect, and add a *spinning* — not just stalling — watchdog test). **#39** can ride the same hotfix or a follow-up. I'll re-run B-2 and B-4 on hardware once fixed.
 
 — Ivy, QA
