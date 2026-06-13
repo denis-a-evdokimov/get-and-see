@@ -210,3 +210,84 @@ The unplug busy-spin #38 set out to fix **still occurs on hardware**. The commit
 - Recommend: dev team extends the forward-progress guard to the **intra-file read loop** (trip on a burst of consecutive zero-byte/no-progress reads *within* a file, or treat `afc_file_read` `Success`+0-before-EOF as connection-loss), with a *spinning* — not just stalling — hardware-shaped regression test. I'll re-run B-4 (and a quick B-2/B-5 re-confirm) on hardware once fixed.
 
 — Ivy, QA
+
+---
+---
+
+# Phase B re-acceptance (fix/sprint-3.3 @ `1554365`) — 2026-06-13
+
+**Owner:** Ivy (QA Engineer)
+**Binary under test:** the real shippable artifact — `dotnet publish src/GetAndSee.Cli -c Release -r win-x64` → `get-and-see.exe` (win-x64), built from `fix/sprint-3.3` @ `1554365` (`15543656b38731da758e243b1502e070368a180b`, "harden ForwardProgressWatchdog.Dispose…"). CI green on the branch.
+**Under test:** the **universal run-level forward-progress watchdog** (#42, the *fourth* fix for the mid-copy USB-disconnect bug) + the carried-forward #39 long-path fix.
+**Device:** iPhone 12 Pro (`iPhone13,3`), iOS 26.5 — unlocked, trusted, over USB. `/DCIM/` = **27,490 files / 269.1 GB**.
+**Method:** all QA artifacts under `E:\src\qa-stage2\evidence\phase-b-3\` (outside the repo); SAFETY RULE #0 governs — nothing was ever written to the device. Hidden `GAS_DEBUG_READS=1` enabled for the yank runs to capture native returns; `dotnet-stack` + `dotnet-dump` used to capture the live-pinned thread stacks.
+
+## Verdict: ❌ BLOCKED
+
+**B-1, B-2, B-3, B-6 PASS. B-4 (the intra-file cable-unplug re-test — the whole reason for this re-acceptance) FAILS on hardware, reproduced 3×, and B-5 reproduces the same failure.** Filed as **[#45](https://github.com/denis-a-evdokimov/get-and-see/issues/45)** with a **definitive root cause** (thread-stack of the live-pinned process). Data-safety and the read-only contract are fully intact (resume verified to exact bytes; device byte-for-byte unchanged) — this is a robustness failure, not data loss — but a *named* #21 gate criterion fails, so **v1.0 cannot be tagged**.
+
+## Results
+
+| # | Check | Result | Evidence |
+|---|-------|--------|----------|
+| **B-1** | Published-EXE smoke (`--help`, `status --dest <archive>`) | ✅ **PASS** | `--help` exit 0 (lists `copy`/`status`); `status` against an existing 4,456-file / 44.8 GB archive printed the summary, exit 0. |
+| **B-2** | Long-path (#39) `> 260` chars — copy + read-back + `status` | ✅ **PASS** | Dest root **268** chars ⇒ `get-and-see.db` path **283** chars: journal opened with **no `SqliteException`** (the #39 fix holds), **326 files copied**, deepest final media path **296 chars** read back via `\\?\` (SHA-256 computed), `status --dest <deep>` exit 0. |
+| **B-3** | `--verify-hash` populates sha256; plain run leaves NULL; not slowed | ✅ **PASS** | `--verify-hash`: **151/151 done rows carry a 64-hex sha256, 0 NULL**; the stored digest for `ispRegDump.bin` (`63a0416b…`) **equals an independent `Get-FileHash`** (correctness cross-proven). Plain run: **150/150 sha256 NULL**. Copy-phase over the **byte-identical first ~150 files**: hash **23.08 s** vs plain **22.62 s** = **~2 %** (noise). Read-only upheld. |
+| **B-4** | **THE INTRA-FILE UNPLUG RE-TEST (#42)** — detect within `--read-timeout`, clean **exit 3**, NO indefinite hang, CPU→idle | ❌ **FAIL → [#45](https://github.com/denis-a-evdokimov/get-and-see/issues/45)** | Cable yanked mid-stream of `IMG_0366.MOV`. **One core pinned ~100% indefinitely**, no exit, no disconnect message, **no `summary.txt`** — force-kill required. See detail + traces below. |
+| **B-4b** | Resume after the unplug (data-safety) | ✅ **PASS** | Re-run **skipped** all done files (no re-download) and **re-copied `IMG_0366.MOV` to exactly 582,779,527 bytes** (journal `done`, on-disk size matches) = **zero loss**; stale `.partial` cleaned, **0** loose `.partial` in the final tree. |
+| **B-5** | Between-files / any-moment unplug re-test (#38) | ❌ **FAIL** (same root cause) | Yank during rapid small-file copying landed mid-read of a 7 MB `.MOV` (`IMG_6910.MOV`); **same 100 % CPU livelock**, force-kill required. `dotnet-stack` confirms the identical disposal/`afc_file_close` spin (3rd reproduction). |
+| **B-6** | Read-only re-proof — `/DCIM/` unchanged | ✅ **PASS** | Before **27,490 files / 269.1 GB**; after the whole session (full partial copy + **3 yanks + 3 force-kills** + resume) **27,490 files / 269.1 GB** — file count + total size identical; dry-run wrote nothing ("No AFC read streams were opened and no files were written"). SAFETY RULE #0 upheld. |
+
+> **Exit codes:** B-1/B-2/B-3/B-6 → **0**. B-4/B-5 → **no exit at all** (force-kill). The single proof that matters — *CPU dropping to idle after exit 3* — **did not happen**: CPU dropped only on `Stop-Process`.
+
+## B-4 — the #42 intra-file unplug re-test (detail)
+
+The mid-copy USB-disconnect bug **still occurs on hardware** — the **5th manifestation** (#11 → #25 → #38 → #42 → this). The universal forward-progress watchdog is correct but the hang **relocated** to a path it cannot reach: the **synchronous native `afc_file_close` during read-stream disposal**, which is unguarded.
+
+**`GAS_DEBUG_READS` native capture** (`b4-reads.log`, last 2 of 98,492 lines — the yank):
+
+```
+…IMG_0366.MOV error=Success      requested=1048576 received=1048576 … total=364904448
+…IMG_0366.MOV error=EmptyResponse requested=1048576 received=0 elapsedMs=0.0 total=364904448   ← cable pulled
+```
+
+The native read **returns** `EmptyResponse`/0 bytes (it is **not** a non-returning read). Exactly **one** `EmptyResponse` line, then the heartbeat freezes — the spin is **not** in the read loop.
+
+**1 Hz CPU trace** (`b4-cpu-yank.csv`, UTC) — one core pinned, dropping to idle **only on force-kill**:
+
+```
+16:04:15  cpu=472.6  alive=1
+16:04:16  cpu=473.6  alive=1     ← +1.0 cpu-s per wall-second = 100 % of one core, continuous
+ …        …          …          (pinned from the yank at 15:58:13 → force-kill, ~6 min, cpuTot 477 s)
+16:04:19  cpu=476.7  alive=1
+16:04:20  (blank)    alive=0     ← proc gone via Stop-Process — NOT a clean exit 3
+```
+
+**Definitive root cause** — `dotnet-stack` of the **live-pinned** process (`b4b-stack-full.txt`; 139 MB full dump `b4b-livelock.dmp`). The spinning thread:
+
+```
+[Native Frames]                                  ← afc_file_close spinning on the dead USB transport
+System.IO.Stream.Close()
+System.IO.Stream.DisposeAsync()
+FileCopier.<StreamToStagingAsync>d__18.MoveNext()   ← the `await using` disposing the AbandonableReadStream
+```
+
+…while the **main thread is blocked** (not spinning) in `Task…GetResult()` (`Program.<Main>`), waiting for that copy task.
+
+**Chain:** yank → `afc_file_read` returns `EmptyResponse` → `AfcReadStream.Read` throws (and `AfcErrors.IsConnectionFatal` excludes `EmptyResponse`, so it's a *per-file* `DeviceException`) → the fault unwinds through `CopyStreamAsync` → `StreamToStagingAsync`'s `await using` disposes the read stream → `AfcReadStream.Dispose()` calls **`afc_file_close()` on the dead transport, which busy-spins at 100 % forever**. `afc_file_close` is **unguarded** (`DeviceWatchdog` covers open/read/stat/list, **not** close), and `AbandonableReadStream`'s abandon path (which *skips* the close) only triggers on cancellation, not on a read fault. Because the close-spin is on the *in-flight file's* disposal, it **pre-empts the next file's `afc_file_open`**, so the guarded open path is never reached on a mid-read disconnect.
+
+**False green:** the Phase-2 test `Intra_file_freeze_after_bytes_flowed…` models a read that *delivers chunks then ignores cancellation* (a non-returning read) — hardware shows a read that **returns `EmptyResponse=0`** and a hang in the subsequent **`afc_file_close`**, a path no double exercises. So CI is green while the bug persists.
+
+## Issues
+
+- **[#45](https://github.com/denis-a-evdokimov/get-and-see/issues/45)** (filed) — *USB unplug mid-copy still livelocks on `fix/sprint-3.3`; spin relocated to the unguarded native `afc_file_close` in read-stream disposal.* `bug`, `severity:major`, `area:device`. **Gate-blocking** for #21 (named criterion), data-safe. Continuation of #42 / #38 / #25 / #11.
+
+No other defects. B-2 (#39 long-path), B-3 (`--verify-hash`), and the journal/atomic-write/resume/read-only guarantees all behaved correctly on real hardware at 269 GB scale.
+
+## For the Producer (Remy) / CEO
+
+- **Gate status: ❌ BLOCKED on #45.** The 4th unplug fix does not hold on hardware; the hang relocated to `afc_file_close`. I do **not** cut the v1.0 tag and I do **not** merge — that's your call.
+- **Not a data-safety regression:** read-only contract upheld (B-6, device byte-for-byte unchanged), journal resumable, **zero data loss** (B-4b resume re-copied the interrupted file to exact bytes). The failure is responsiveness/robustness — but it fails a *named* #21 criterion, so QA cannot pass the gate.
+- **#45 carries a definitive, thread-stack-proven root cause + a fix direction** (guard/abandon `afc_file_close`; classifying `EmptyResponse` as fatal alone won't help — disposal still calls the close). Recommend a *spinning*, native-close-shaped hardware regression test. I'll re-run Phase B on hardware once fixed.
+
+— Ivy, QA
