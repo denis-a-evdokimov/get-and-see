@@ -146,3 +146,67 @@ The unplug hang #25 set out to fix **still occurs on hardware**, in a new and ar
 - Recommend: dev team takes **#38** on a hotfix branch (suspect the read-loop return-value handling / connection-fatal AFC mapping under a real disconnect, and add a *spinning* — not just stalling — watchdog test). **#39** can ride the same hotfix or a follow-up. I'll re-run B-2 and B-4 on hardware once fixed.
 
 — Ivy, QA
+
+---
+---
+
+# Phase B re-acceptance (fix/sprint-3.2 @ `d0da545`) — 2026-06-13
+
+**Owner:** Ivy (QA Engineer)
+**Binary under test:** the real shippable artifact — `dotnet publish src/GetAndSee.Cli -c Release -r win-x64` → `get-and-see.exe` (framework-dependent, native AFC DLLs alongside), built from **`fix/sprint-3.2` @ `d0da545`** (carries the #38 forward-progress breaker `0419012`, the #39 journal long-path fix `fa8255e`, and the R6-symmetric preflight fix `d0da545`).
+**Device:** iPhone 12 Pro (`iPhone13,3`), iOS 26.5 — unlocked, trusted, over USB. `/DCIM/` = **27,489 files / 269.1 GB**.
+**Host:** Windows 11 x64, .NET 10.0.8, `LongPathsEnabled=1`.
+**Method:** all QA artifacts under `E:\src\qa-stage2\evidence\phase-b-2\` (outside the repo); SAFETY RULE #0 governs — nothing was ever written to the device. The CEO performed every physical cable action.
+
+## Verdict: ❌ BLOCKED
+
+**4 of 5 Phase B checks pass. B-4 (the #38 unplug re-test — the whole reason for this re-acceptance) FAILS on hardware.** Filed as **[#42](https://github.com/denis-a-evdokimov/get-and-see/issues/42)**. The Sprint 3.2 forward-progress breaker is real and correct for the *between-files* spin it targets, but on hardware the busy-spin **relocated to the intra-file read loop**, which the breaker never observes. **Data safety and the read-only contract are fully intact** (resume verified, device byte-for-byte unchanged) — this remains a robustness failure, not data loss — but a *named* #21 criterion fails, so v1.0 cannot be tagged. **#39 (long-path) is now verified FIXED on hardware.**
+
+## Results
+
+| # | Check | Result | Evidence |
+|---|-------|--------|----------|
+| **B-1** | Published-EXE smoke (`--help`, `status --dest <archive>`) | ✅ **PASS** | EXE runs; `--help`, `copy --help`, `status --help` all exit 0 (`--verify-hash`/`--read-timeout` present); `status` against an existing 4,456-file archive prints the summary, exit 0; `status` on a missing archive exits 2. Native AFC DLLs load against the real device (confirmed at B-5 dry-run). |
+| **B-2** | Long-path (#39) — deep destination, copy + read-back + `status` | ✅ **PASS** | Boundary: dest **root 252 chars**, journal DB path **267 chars (> 260)**, `-wal` sidecar 271, preflight write-probe 314. **No `SqliteException`**: preflight passed, journal opened at depth, **313 files copied** to the 267-char-DB destination, all **read back OK** (valid JPEG `ff d8 ff e0` / AAE `<?xml` headers); `get-and-see.db` + `-wal` present at depth. `status --dest <deep>` reports the archive correctly (313 files / 1.8 GB, exit 0 — **not** “no archive”). The #39 crash is gone. |
+| **B-3** | `--verify-hash` populates sha256; plain run leaves it NULL; not slowed | ✅ **PASS** | `--verify-hash` run: **99/99 done rows carry a 64-hex sha256, 0 NULL**; stored hash == independent `Get-FileHash SHA256` of the copied file (`cd5d45bb…e2c2` — exact match). Plain run: **105/105 done rows sha256 NULL**. Hashing is structurally absent from the default path (same-pass compute only when flagged → no extra device I/O). Read-only upheld. |
+| **B-4** | **THE #38 UNPLUG RE-TEST** — detect within `--read-timeout`, clean **exit 3**, NO indefinite hang | ❌ **FAIL → [#42](https://github.com/denis-a-evdokimov/get-and-see/issues/42)** | See timings + CPU trace below. A real cable pull **mid-stream of a large file** makes the tool **busy-spin at ~100 % of one core indefinitely** — never prints a disconnect message, never writes `summary.txt`, never exits. Force-kill required. |
+| **B-5** | Read-only re-confirmation — `/DCIM/` unchanged | ✅ **PASS** | Before **27,489 files / 269.1 GB**; after the whole session (deep copy + verify-hash + plain + unplug + reconnect + resume) **27,489 files / 269.1 GB** — **byte-for-byte identical**. Both dry-run probes: *“No AFC read streams were opened and no files were written.”* No write/delete/rename ever issued; `ReadOnlyContractTests` 2/2 green. SAFETY RULE #0 upheld. |
+
+## B-4 — the #38 unplug re-test (detail)
+
+The unplug busy-spin #38 set out to fix **still occurs on hardware**. The committed `ForwardProgressMonitor` (trip after N consecutive *per-file* failures) is necessary but **insufficient**: it is only consulted *between* files (at the top of `FileCopier.CopyAsync`), and the hardware spin happens **inside one file's read loop**, so the breaker never gets a turn.
+
+- **Setup:** `copy --dest <scratch>\unplugtest2 --read-timeout 15 --no-dashboard`; a 1 Hz CPU sampler recorded the process across the yank.
+- **Yank point:** mid-stream of file #765 (`IMG_6834.MOV`, 392,323,980 B) — a growing `.partial` confirmed active streaming.
+- **CPU trace (percent of one core, 1 Hz):**
+  ```
+  12:27:00   3.1     streaming normally (I/O-bound baseline ~3–9 %)
+  12:27:06   9.2
+  12:27:07 100.1     ← cable yanked; immediate jump, NO park period
+  12:27:08  99.9
+   …        ~100     pinned continuously
+  12:27:55  99.9
+   …        still pinned at force-kill (cpuTot ≈ 444 s ≈ wall time)
+  ```
+  **≥ 407 consecutive samples at ≥ 90 %** of a core (max 102.2 %); cumulative CPU tracked wall-clock 1:1.
+- **Outcome:** ran **> 380 s** with **no exit, no disconnect/stop message, no `summary.txt`**; the per-file counter was **frozen at 765** and the `.partial` was **frozen at 361,758,720 B** (zero growth over a 3 s sample) — a true no-progress livelock. **Force-kill required** (`Stop-Process` → `EXITCODE=-1`; the tool never emitted exit 3). The 15 s read watchdog never fired; the 10-failure breaker never fired.
+- **Expected:** within ~`--read-timeout` (15 s) a disconnect message, `summary.txt`, **exit 3**, resumable.
+- **Suspected root cause (in #42, for dev to confirm):** on a mid-stream yank the native `afc_file_read` returns **fast-and-wrong** (`Success` + 0 bytes) *inside* `FileCopier.CopyStreamAsync`'s `while ((read = await source.ReadAsync(...)) > 0)` loop. `WatchdogReadStream`/`DeviceWatchdog.RaceAgainstTimeoutAsync` only fire when a read **parks** (the timer is never even materialized for a fast-returning read), and `ForwardProgressMonitor` only runs **per-file**, so neither guard covers the intra-file loop.
+
+### Data safety after the hang — intact (resume proof)
+- Post force-kill: journal **764 done + 1 in_progress** (`IMG_6834.MOV`, correctly left non-done) **+ 26,724 pending**; the lone 345 MB `.partial` **confined to `.get-and-see-tmp` staging**; **0 `.partial` orphans** in the final tree; 764 final-tree files == 764 `done` rows.
+- **Reconnect + re-run the same command → clean resume:** **764 files `[skip] already copied`** (no re-stream — 2.9 s CPU for all 764), the interrupted **`IMG_6834.MOV` re-copied to exactly 392,323,980 bytes** (valid `ftyp/qt` header) = **zero loss**, the stale `.partial` removed by `CleanStaging`, then continued forward to 1,236 done. Resume contract holds end-to-end. (A literal `exit 0` would require the full 269 GB run; the resume *mechanism* — skip-done + complete-interrupted + zero-loss + orphan cleanup — is fully proven.)
+
+## Issues filed
+- **[#42](https://github.com/denis-a-evdokimov/get-and-see/issues/42)** — *USB unplug mid-stream of a large file busy-spins at 100 % CPU forever — #38 breaker is between-files only, misses the intra-file read loop.* `bug`, `severity:major`, `area:device`. **Gate-blocking for #21.** Sibling of #38 (same symptom, deeper code path); references #38/#25/#11.
+
+## #38 / #39 status after this run
+- **#39 (long-path):** ✅ **verified FIXED on hardware** (B-2) — deep-destination copy/`status` no longer crash; journal DB + sidecars open past `MAX_PATH`.
+- **#38 (unplug busy-spin):** ❌ **not resolved on hardware.** The committed breaker handles the *between-files* spin (and its unit tests are green) but the hardware manifestation is *intra-file* → tracked in **#42**. The PR's `Closes #38` should **not** be allowed to auto-close #38 as fully resolved without #42; that's the producer's call.
+
+## For the Producer (Remy) / CEO
+- **Gate status: ❌ BLOCKED on #42.** The Sprint 3.2 fixes pass code review and CI, and **#39 is genuinely fixed on hardware**, but the **#38 unplug busy-spin still reproduces on real hardware** in an intra-file form the breaker doesn't cover. I do **not** cut the v1.0 tag and I do **not** merge — that's your call.
+- **Not a data-safety regression:** read-only contract upheld (B-5, device byte-for-byte unchanged), journal resumable, zero data loss (resume verified). The failure is responsiveness/robustness — but it fails a *named* #21 criterion, so QA cannot pass the gate.
+- Recommend: dev team extends the forward-progress guard to the **intra-file read loop** (trip on a burst of consecutive zero-byte/no-progress reads *within* a file, or treat `afc_file_read` `Success`+0-before-EOF as connection-loss), with a *spinning* — not just stalling — hardware-shaped regression test. I'll re-run B-4 (and a quick B-2/B-5 re-confirm) on hardware once fixed.
+
+— Ivy, QA
