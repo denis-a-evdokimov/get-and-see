@@ -132,17 +132,36 @@ jobs:
       # Build the SAME single-file artifact the release pipeline ships and prove it runs before any
       # release is trusted: the native AFC DLLs must self-extract (IncludeNativeLibrariesForSelfExtract)
       # and `--help` must exit 0 on a clean runner. Guarded so the Phase 0 bootstrap PR stays green.
-      - name: Publish single-file and run --help
+      - name: Publish both single-file apps and run smoke tests
         shell: pwsh
         run: |
           if (Test-Path *.sln) {
             dotnet publish src/GetAndSee.Cli -c Release -r win-x64 --self-contained true `
               -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+            dotnet publish src/GetAndSee.Gui -c Release -r win-x64 --self-contained true `
+              -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
             $exe = "src/GetAndSee.Cli/bin/Release/net10.0/win-x64/publish/get-and-see.exe"
-            if (-not (Test-Path $exe)) { throw "published EXE not found at $exe" }
+            $gui = "src/GetAndSee.Gui/bin/Release/net10.0-windows/win-x64/publish/get-and-see-gui.exe"
+            if (-not (Test-Path $exe)) { throw "published CLI not found at $exe" }
+            if (-not (Test-Path $gui)) { throw "published GUI not found at $gui" }
             & $exe --help
             if ($LASTEXITCODE -ne 0) { throw "published EXE --help failed with exit $LASTEXITCODE" }
-            Write-Host "Published single-file EXE ran --help successfully."
+
+            $start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path $gui))
+            $start.UseShellExecute = $false
+            $start.RedirectStandardInput = $true
+            $start.RedirectStandardOutput = $true
+            $start.RedirectStandardError = $true
+            $start.ArgumentList.Add('--worker')
+            $worker = [Diagnostics.Process]::Start($start)
+            $worker.StandardInput.WriteLine('{"protocolVersion":1,"operation":"ping"}')
+            $worker.StandardInput.Close()
+            if (-not $worker.WaitForExit(10000)) { $worker.Kill($true); throw 'GUI worker ping timed out' }
+            $stdout = $worker.StandardOutput.ReadToEnd()
+            if ($worker.ExitCode -ne 0 -or -not $stdout.Contains('pong')) {
+              throw "GUI worker ping failed (exit $($worker.ExitCode)): $stdout $($worker.StandardError.ReadToEnd())"
+            }
+            Write-Host "CLI help and GUI worker ping passed."
           } else {
             Write-Host "No .sln found - skipping publish smoke (Phase 0 bootstrap PR)."
           }
@@ -159,38 +178,38 @@ jobs:
             Write-Host "No .sln found — skipping release guard (Phase 0 bootstrap PR)."
             return
           }
-          $publishDir = "src/GetAndSee.Cli/bin/Release/net10.0/win-x64/publish"
-          $exe = Join-Path $publishDir "get-and-see.exe"
-          if (-not (Test-Path $exe)) { throw "release guard: published EXE not found at $exe" }
+          $artifacts = @(
+            @{ Dir = "src/GetAndSee.Cli/bin/Release/net10.0/win-x64/publish"; Exe = "get-and-see.exe" },
+            @{ Dir = "src/GetAndSee.Gui/bin/Release/net10.0-windows/win-x64/publish"; Exe = "get-and-see-gui.exe" }
+          )
 
-          # (1) No fake-device file may sit in the publish output (defends a non-single-file layout).
-          $leaked = @(Get-ChildItem -Path $publishDir -Recurse -Filter 'GetAndSee.FakeDevice*' -ErrorAction SilentlyContinue)
-          if ($leaked.Count -gt 0) {
-            throw "release guard FAILED: fake-device file(s) in publish output: $($leaked.Name -join ', ')"
-          }
+          foreach ($artifact in $artifacts) {
+            $exe = Join-Path $artifact.Dir $artifact.Exe
+            if (-not (Test-Path $exe)) { throw "release guard: published EXE not found at $exe" }
+            $leaked = @(Get-ChildItem -Path $artifact.Dir -Recurse -Filter 'GetAndSee.FakeDevice*' -ErrorAction SilentlyContinue)
+            if ($leaked.Count -gt 0) { throw "release guard FAILED: fake file(s) beside $exe" }
 
           # (2) The shipped single-file EXE must not CONTAIN the fake. Built with -p:FakeDevice=true the
           #     GetAndSee.FakeDevice assembly is bundled in and get-and-see.dll gains an assembly reference
           #     to it; both surface the UTF-8 metadata names below. A normal (release) build references
           #     nothing, so these strings are absent. release.yml does not enable single-file compression,
           #     so the bundled assemblies are stored verbatim and a byte scan is reliable.
-          $bytes = [System.IO.File]::ReadAllBytes($exe)
-          $haystack = [System.Text.Encoding]::ASCII.GetString($bytes)
+            $bytes = [System.IO.File]::ReadAllBytes($exe)
+            $haystack = [System.Text.Encoding]::ASCII.GetString($bytes)
 
           # Positive control (so this absence-only guard can never rot into a vacuous green): the scan must be
           # able to SEE assembly-name metadata at all. If a known-always-present name is missing, the publish
           # layout changed (single-file compression/trimming/format) and the marker scan has gone BLIND — fail
           # loudly rather than "pass" by finding nothing. Pairs with the negative checks below.
-          if (-not $haystack.Contains('GetAndSee.Core')) {
-            throw "release guard FAILED (blind): the byte scan cannot find even 'GetAndSee.Core' in the EXE — the publish layout changed, so the fake-free check is no longer trustworthy. Re-validate the marker scan before shipping."
-          }
+            if (-not $haystack.Contains('GetAndSee.Core')) {
+              throw "release guard FAILED (blind): cannot find GetAndSee.Core in $exe"
+            }
 
-          foreach ($needle in @('GetAndSee.FakeDevice', 'FakeDeviceGate')) {
-            if ($haystack.Contains($needle)) {
-              throw "release guard FAILED: shipped EXE contains '$needle' — the FAKE_DEVICE seam leaked into a release build."
+            foreach ($needle in @('GetAndSee.FakeDevice', 'FakeDeviceGate')) {
+              if ($haystack.Contains($needle)) { throw "release guard FAILED: $exe contains '$needle'." }
             }
           }
-          Write-Host "Release guard PASSED: shipped EXE carries no GetAndSee.FakeDevice assembly and FAKE_DEVICE was not defined."
+          Write-Host "Release guard PASSED for CLI and GUI."
 
   exe-e2e:
     name: real-.exe E2E (FakeDevice seam, windows-latest)

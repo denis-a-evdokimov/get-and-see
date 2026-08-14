@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using System.Linq;
+using GetAndSee.Application;
 using GetAndSee.Core.Device;
+using GetAndSee.Gui;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 using Shouldly;
@@ -132,6 +134,42 @@ public sealed class ReadOnlyContractTests
         violations.ShouldBeEmpty(
             "afc_file_open may only be used in read-only mode (FopenRdonly). Found:\n" +
             string.Join("\n", violations));
+    }
+
+    [Fact]
+    public void Application_and_gui_do_not_directly_use_imobiledevice_or_device_mutators()
+    {
+        string[] presentationAssemblies =
+        [
+            typeof(CopyRunService).Assembly.Location,
+            typeof(WorkerRequest).Assembly.Location,
+        ];
+        var violations = new List<string>();
+
+        foreach (string assemblyPath in presentationAssemblies)
+        {
+            using var module = ModuleDefinition.ReadModule(assemblyPath);
+            foreach (TypeReference reference in module.GetTypeReferences())
+            {
+                if (reference.Scope?.Name.Contains("iMobileDevice-net", StringComparison.OrdinalIgnoreCase) == true)
+                {
+                    violations.Add($"{Path.GetFileName(assemblyPath)} directly references {reference.FullName}");
+                }
+            }
+
+            foreach (MethodDefinition method in EnumerateMethodsWithBodies(module))
+            {
+                foreach (Instruction instruction in method.Body.Instructions)
+                {
+                    if (instruction.Operand is MethodReference called && ForbiddenMethodNames.Contains(called.Name))
+                    {
+                        violations.Add($"{Path.GetFileName(assemblyPath)}: {method.FullName} -> {called.Name}");
+                    }
+                }
+            }
+        }
+
+        violations.ShouldBeEmpty("UI/application production assemblies must not add a direct AFC write surface.");
     }
 
     private static int? FindModeArgument(Instruction call)

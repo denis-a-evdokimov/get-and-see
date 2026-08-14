@@ -1,6 +1,6 @@
 # get-and-see
 
-A single-file, read-only Windows CLI that copies your **entire iPhone camera roll** (photos, videos,
+A read-only Windows desktop app and CLI that copy your **entire iPhone camera roll** (photos, videos,
 Live Photos, screenshots, screen recordings) to a PC over USB — built for a worst-case ~400 GB library:
 resumable, atomic, verifiable, and organized by date.
 
@@ -15,12 +15,11 @@ files at scale.
 
 ## Quick start
 
-```pwsh
-# 1. Plug in the iPhone, unlock it, tap "Trust This Computer".
-# 2. If you use the Microsoft Store "Apple Devices" app, open it once first.
-# 3. Copy the whole camera roll to D:\Photos:
-get-and-see copy --dest "D:\Photos"
-```
+1. Plug in the iPhone, unlock it, and tap **Trust This Computer**.
+2. If you use the Microsoft Store Apple Devices app, open it once first.
+3. Open `get-and-see-gui.exe`, choose the archive folder, and select **Start transfer**.
+
+For scripts and terminals, the equivalent command remains `get-and-see copy --dest "D:\Photos"`.
 
 That's it. Leave it running — it shows live progress, you can stop or unplug at any time, and re-running
 the same command resumes exactly where it left off. Nothing is ever written to or deleted from the iPhone.
@@ -90,9 +89,9 @@ local and this never applies.
 
 ## Install
 
-**Option A — download the release (recommended).** Grab `get-and-see.exe` from the
-[Releases](../../releases) page. It is a single self-contained file (~84 MB) — no install, no admin
-rights, no .NET runtime needed. Verify the download against the published checksum:
+**Option A — download the release (recommended).** Grab `get-and-see-gui.exe` for the desktop interface,
+or `get-and-see.exe` for the CLI, from the [Releases](../../releases) page. Both are self-contained single
+files: no installer, administrator rights, or .NET runtime is required. Verify the matching checksum:
 
 ```pwsh
 (Get-FileHash .\get-and-see.exe -Algorithm SHA256).Hash
@@ -106,8 +105,23 @@ git clone https://github.com/denis-a-evdokimov/get-and-see.git
 cd get-and-see
 dotnet publish src/GetAndSee.Cli -c Release -r win-x64 --self-contained true `
     -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+dotnet publish src/GetAndSee.Gui -c Release -r win-x64 --self-contained true `
+    -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
 # output: src/GetAndSee.Cli/bin/Release/net10.0/win-x64/publish/get-and-see.exe
+#         src/GetAndSee.Gui/bin/Release/net10.0-windows/win-x64/publish/get-and-see-gui.exe
 ```
+
+## Desktop interface
+
+The WPF interface exposes transfer, archive statistics/history, manifest search, resumable archive
+reorganization, and settings. It follows the system language (Turkish or English) and offers System,
+Light, and Dark themes. Transfer options include folder layout, SHA-256 verification, read timeout, and
+dry-run preview. Existing archives keep their recorded layout; use **Reorganize** to change it.
+
+Device access runs in a hidden child process. If native AFC code becomes stuck after a cable disconnect,
+only that worker is terminated with exit code 3; the window stays open and the same archive can resume.
+Closing the app during a transfer asks whether to stop safely or return to the app. See
+[GUI guide](docs/user/gui.md).
 
 ## Usage
 

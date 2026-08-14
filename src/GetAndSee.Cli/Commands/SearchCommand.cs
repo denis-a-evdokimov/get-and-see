@@ -274,7 +274,15 @@ internal static class SearchCommand
         List<string> folders = new();
         foreach (MediaSearchHit hit in hits)
         {
-            string full = Path.Combine(destination, hit.RelativePath);
+            string full;
+            try
+            {
+                full = ArchivePathGuard.ResolveUnderRoot(destination, hit.RelativePath);
+            }
+            catch (InvalidDataException)
+            {
+                continue;
+            }
             string folder = Path.GetDirectoryName(full) ?? destination;
             if (seen.Add(folder))
             {

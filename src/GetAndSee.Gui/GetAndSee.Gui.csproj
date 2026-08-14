@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>get-and-see-gui</AssemblyName>
+    <RootNamespace>GetAndSee.Gui</RootNamespace>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\GetAndSee.ico</ApplicationIcon>
+    <MinVerSkip>true</MinVerSkip>
+    <Version>1.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <InformationalVersion>1.0.0</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <!-- WPF binding/localization requires real cultures; the CLI/Core keep the solution-wide invariant policy. -->
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\GetAndSee.Application\GetAndSee.Application.csproj" />
+    <ProjectReference Include="..\GetAndSee.Core\GetAndSee.Core.csproj" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(FakeDevice)' == 'true'">
+    <DefineConstants>$(DefineConstants);FAKE_DEVICE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(FakeDevice)' == 'true'">
+    <ProjectReference Include="..\GetAndSee.FakeDevice\GetAndSee.FakeDevice.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
@@ -21,6 +21,8 @@
       must build after Core and be able to locate Core's output DLL.
     -->
     <ProjectReference Include="..\..\src\GetAndSee.Core\GetAndSee.Core.csproj" />
+    <ProjectReference Include="..\..\src\GetAndSee.Application\GetAndSee.Application.csproj" />
+    <ProjectReference Include="..\..\src\GetAndSee.Gui\GetAndSee.Gui.csproj" />
   </ItemGroup>
 
   <ItemGroup>

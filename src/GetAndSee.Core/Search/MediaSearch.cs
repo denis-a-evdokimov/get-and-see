@@ -85,12 +85,17 @@ public static class MediaSearch
             return false;
         }
 
-        if (criteria.From is DateTimeOffset from && (row.CapturedAt is not DateTimeOffset captured || captured < from))
+        // Search is a calendar-day feature. Comparing instants made a capture appear on one day in the
+        // table but be filtered as an adjacent UTC day. Keep the public criteria compatible with the CLI,
+        // but deliberately compare DateOnly values in the represented (display) offset.
+        if (criteria.From is DateTimeOffset from &&
+            (row.CapturedAt is not DateTimeOffset captured || CaptureDay(captured) < CaptureDay(from)))
         {
             return false;
         }
 
-        if (criteria.To is DateTimeOffset to && (row.CapturedAt is not DateTimeOffset capturedTo || capturedTo > to))
+        if (criteria.To is DateTimeOffset to &&
+            (row.CapturedAt is not DateTimeOffset capturedTo || CaptureDay(capturedTo) > CaptureDay(to)))
         {
             return false;
         }
@@ -117,6 +122,8 @@ public static class MediaSearch
 
         return true;
     }
+
+    private static DateOnly CaptureDay(DateTimeOffset value) => DateOnly.FromDateTime(value.DateTime);
 
     private static bool MatchesCamera(ManifestSearchRow row, string camera) =>
         (row.CameraMake is not null && row.CameraMake.Contains(camera, StringComparison.OrdinalIgnoreCase)) ||

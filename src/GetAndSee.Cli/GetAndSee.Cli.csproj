@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\GetAndSee.Core\GetAndSee.Core.csproj" />
+    <ProjectReference Include="..\GetAndSee.Application\GetAndSee.Application.csproj" />
   </ItemGroup>
 
   <ItemGroup>

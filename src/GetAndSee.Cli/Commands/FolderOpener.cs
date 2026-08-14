@@ -33,12 +33,13 @@ internal sealed class ExplorerFolderOpener : IFolderOpener
         {
             try
             {
-                using Process? process = Process.Start(new ProcessStartInfo
+                ProcessStartInfo startInfo = new()
                 {
                     FileName = "explorer.exe",
-                    Arguments = $"\"{folder}\"",
                     UseShellExecute = true,
-                });
+                };
+                startInfo.ArgumentList.Add(Path.GetFullPath(folder));
+                using Process? process = Process.Start(startInfo);
             }
             catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or FileNotFoundException)
             {

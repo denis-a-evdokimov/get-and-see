@@ -42,6 +42,7 @@ public sealed class DcimEnumerator
             foreach (string name in names)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                ValidateEntryName(name);
                 string path = CombinePath(directory, name);
                 RemoteFileInfo info = await client.GetFileInfoAsync(path, cancellationToken)
                     .ConfigureAwait(false);
@@ -55,6 +56,15 @@ public sealed class DcimEnumerator
                     yield return new RemoteFile(path, info.Size, info.ModifiedAt);
                 }
             }
+        }
+    }
+
+    private static void ValidateEntryName(string name)
+    {
+        if (string.IsNullOrEmpty(name) || name is "." or ".." ||
+            name.IndexOfAny(['/', '\\', '\0']) >= 0 || name.Any(char.IsControl))
+        {
+            throw new InvalidDataException("The device returned an invalid directory entry name.");
         }
     }
 
