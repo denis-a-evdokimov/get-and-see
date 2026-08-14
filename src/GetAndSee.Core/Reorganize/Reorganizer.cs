@@ -197,8 +197,17 @@ public sealed class Reorganizer
     /// </summary>
     private bool TryApplyMove(PlannedMove move)
     {
-        string currentAbs = Path.Combine(destinationRoot, move.CurrentDestPath);
-        string targetAbs = Path.Combine(destinationRoot, move.TargetDestPath);
+        string currentAbs;
+        string targetAbs;
+        try
+        {
+            currentAbs = ArchivePathGuard.ResolveUnderRoot(destinationRoot, move.CurrentDestPath);
+            targetAbs = ArchivePathGuard.ResolveUnderRoot(destinationRoot, move.TargetDestPath);
+        }
+        catch (InvalidDataException)
+        {
+            return false;
+        }
         string currentExtended = LongPath.ToExtended(currentAbs);
         string targetExtended = LongPath.ToExtended(targetAbs);
 

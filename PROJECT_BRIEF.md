@@ -5,7 +5,7 @@
 
 ## 1. Project Overview
 
-**get-and-see** is a single-file C# / **.NET 10** CLI that copies the full media archive (photos, videos, Live Photos) from an iPhone 12 Pro to a Windows PC over USB. It uses Apple's native **AFC** protocol (the same protocol Finder, iTunes, and iMazing rely on) — explicitly avoiding Windows MTP / Explorer, which is unreliable for large libraries. The tool is **read-only by architectural design**: no write or delete code paths against the device exist in the codebase. It is built for a worst-case 400 GB transfer: SQLite-backed journal, atomic per-file writes, resumable, and verifiable.
+**get-and-see** is a C# / **.NET 10** Windows WPF application with a preserved CLI. It copies the full media archive (photos, videos, Live Photos) from an iPhone to a Windows PC over USB. Both front ends use the same application service over Apple's native **AFC** protocol. The tool is **read-only by architectural design** and built for a worst-case 400 GB transfer: SQLite-backed journal, atomic per-file writes, resumable, and verifiable. The GUI runs device access in a child worker so a hard AFC disconnect cannot close the main window.
 
 ## 2. Concept / Product Description
 
@@ -55,6 +55,8 @@ All versions validated against current standards as of 2026-06-06. See `docs/bra
 | **imobiledevice-net** | 1.3.17 | Talk to iPhone over USB (AFC) | Only validated C# AFC client; smoke-tested on .NET 10 + iOS 26.5 (`docs/sprint-1/afc-library-decision.md`). C# binding over native `libimobiledevice`. Stale (Feb 2021) but functional for our small read-only slice. **Requires `<RuntimeIdentifier>win-x64</RuntimeIdentifier>`** (native DLLs) + Apple driver service (iTunes or "Apple Devices" Store app). |
 | **System.CommandLine** | 2.0.x | CLI parsing | Stable in .NET 10 ecosystem. Supports subcommands, async handlers, rich help generation. |
 | **Spectre.Console** | latest | Terminal UI | Live multi-region progress, tables, styled output — the C# equivalent of Python's `rich`. |
+| **WPF Fluent theme** | .NET 10 | Desktop UI | Native Windows UI with System, Light, and Dark modes and accessibility support. |
+| **CommunityToolkit.Mvvm** | 8.4.2 | GUI MVVM | Observable state and commands without coupling the transfer engine to WPF. |
 | **Microsoft.Data.Sqlite** | 10.x | Transfer journal | Lightweight, single-file DB. Tracks each file's state (pending/in-progress/done/failed) across runs. |
 | **MetadataExtractor** | latest | EXIF parsing | Reads `DateTimeOriginal` from photos to drive date-folder organization. |
 | **xUnit v3** | 3.x | Test framework | xUnit v3 (GA 2025) is the modern target — better async support, native parallelism config, dropped legacy baggage. |

@@ -1,0 +1,24 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+  <sys:String x:Key="AppTitle">get-and-see · iPhone Archive</sys:String>
+  <sys:String x:Key="Transfer">Transfer</sys:String><sys:String x:Key="Archive">Archive</sys:String>
+  <sys:String x:Key="Search">Search</sys:String><sys:String x:Key="Reorganize">Reorganize</sys:String><sys:String x:Key="Settings">Settings</sys:String>
+  <sys:String x:Key="Destination">Destination archive folder</sys:String><sys:String x:Key="Browse">Browse…</sys:String>
+  <sys:String x:Key="Layout">Folder layout</sys:String><sys:String x:Key="Hash">Verify copies with SHA-256</sys:String>
+  <sys:String x:Key="Timeout">Read timeout (seconds)</sys:String><sys:String x:Key="DryRun">Preview (write no files)</sys:String>
+  <sys:String x:Key="Start">Start transfer</sys:String><sys:String x:Key="Stop">Stop</sys:String><sys:String x:Key="StartingTransfer">Starting transfer…</sys:String>
+  <sys:String x:Key="Overall">Overall progress</sys:String><sys:String x:Key="Current">Current file</sys:String>
+  <sys:String x:Key="Refresh">Refresh</sys:String><sys:String x:Key="Files">Files</sys:String><sys:String x:Key="TotalSize">Total size</sys:String>
+  <sys:String x:Key="Photos">Photos</sys:String><sys:String x:Key="Videos">Videos</sys:String><sys:String x:Key="Other">Other</sys:String>
+  <sys:String x:Key="Runs">Runs</sys:String><sys:String x:Key="LastRun">Last run</sys:String><sys:String x:Key="Devices">Devices</sys:String>
+  <sys:String x:Key="From">From date</sys:String><sys:String x:Key="To">To date</sys:String><sys:String x:Key="Type">Type</sys:String>
+  <sys:String x:Key="Camera">Camera</sys:String><sys:String x:Key="MinMb">Minimum MB</sys:String><sys:String x:Key="MaxMb">Maximum MB</sys:String><sys:String x:Key="Gps">GPS only</sys:String>
+  <sys:String x:Key="OpenFolder">Show in folder</sys:String><sys:String x:Key="CurrentLayout">Current layout</sys:String><sys:String x:Key="TargetLayout">Target layout</sys:String>
+  <sys:String x:Key="PreviewMoves">Preview moves</sys:String><sys:String x:Key="ApplyMoves">Confirm and apply</sys:String>
+  <sys:String x:Key="Language">Language</sys:String>
+  <sys:String x:Key="Ready">Ready</sys:String><sys:String x:Key="Events">Event log</sys:String>
+  <sys:String x:Key="CountsLabel">Copied / skipped / failed: </sys:String>
+  <sys:String x:Key="Options">Options</sys:String><sys:String x:Key="History">Run history</sys:String>
+  <sys:String x:Key="Started">Started</sys:String><sys:String x:Key="Command">Command</sys:String><sys:String x:Key="Copied">Copied</sys:String><sys:String x:Key="Skipped">Skipped</sys:String><sys:String x:Key="Failed">Failed</sys:String><sys:String x:Key="Exit">Exit</sys:String>
+  <sys:String x:Key="PathLabel">Path</sys:String><sys:String x:Key="Date">Date</sys:String><sys:String x:Key="Bytes">Bytes</sys:String><sys:String x:Key="Source">From</sys:String><sys:String x:Key="Target">To</sys:String>
+  <sys:String x:Key="PrivacyNote">Only interface preferences, window state, the last destination, and advanced transfer options are stored locally.</sys:String>
+</ResourceDictionary>

@@ -25,6 +25,7 @@ jobs:
 
     env:
       PUBLISH_EXE: src/GetAndSee.Cli/bin/Release/net10.0/win-x64/publish/get-and-see.exe
+      PUBLISH_GUI: src/GetAndSee.Gui/bin/Release/net10.0-windows/win-x64/publish/get-and-see-gui.exe
 
     steps:
       - name: Checkout
@@ -44,7 +45,10 @@ jobs:
           # visible). A tagged build (e.g. v1.0.2) stamps 1.0.2 into the EXE automatically — no -p:Version.
           dotnet publish src/GetAndSee.Cli -c Release -r win-x64 --self-contained true `
             -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          dotnet publish src/GetAndSee.Gui -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
           if (-not (Test-Path $env:PUBLISH_EXE)) { throw "published EXE not found at $env:PUBLISH_EXE" }
+          if (-not (Test-Path $env:PUBLISH_GUI)) { throw "published GUI not found at $env:PUBLISH_GUI" }
 
       - name: Smoke test the published EXE (--help must run)
         shell: pwsh
@@ -53,6 +57,14 @@ jobs:
           # trust it in a release (the RID/native-unpack lesson from Sprint 1).
           & $env:PUBLISH_EXE --help
           if ($LASTEXITCODE -ne 0) { throw "published EXE --help failed with exit $LASTEXITCODE" }
+          $start = [Diagnostics.ProcessStartInfo]::new((Resolve-Path $env:PUBLISH_GUI))
+          $start.UseShellExecute = $false; $start.RedirectStandardInput = $true
+          $start.RedirectStandardOutput = $true; $start.RedirectStandardError = $true
+          $start.ArgumentList.Add('--worker')
+          $worker = [Diagnostics.Process]::Start($start)
+          $worker.StandardInput.WriteLine('{"protocolVersion":1,"operation":"ping"}'); $worker.StandardInput.Close()
+          if (-not $worker.WaitForExit(10000)) { $worker.Kill($true); throw 'GUI worker ping timed out' }
+          if ($worker.ExitCode -ne 0 -or -not $worker.StandardOutput.ReadToEnd().Contains('pong')) { throw 'GUI worker ping failed' }
 
       - name: Compute SHA-256
         shell: pwsh
@@ -60,7 +72,10 @@ jobs:
           $hash = (Get-FileHash $env:PUBLISH_EXE -Algorithm SHA256).Hash.ToLower()
           # sha256sum-compatible line: "<hash>  get-and-see.exe".
           "$hash  get-and-see.exe" | Out-File -FilePath "$env:PUBLISH_EXE.sha256" -Encoding ascii
+          $guiHash = (Get-FileHash $env:PUBLISH_GUI -Algorithm SHA256).Hash.ToLower()
+          "$guiHash  get-and-see-gui.exe" | Out-File -FilePath "$env:PUBLISH_GUI.sha256" -Encoding ascii
           "SHA256=$hash" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "GUI_SHA256=$guiHash" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           Write-Host "SHA-256: $hash"
 
       - name: Create GitHub Release and attach assets
@@ -77,6 +92,7 @@ jobs:
             "**Read-only by design** — this tool never writes to or deletes from your iPhone.",
             "",
             "SHA-256 (get-and-see.exe): $env:SHA256",
+            "SHA-256 (get-and-see-gui.exe): $env:GUI_SHA256",
             "",
             "Verify your download (PowerShell): (Get-FileHash .\get-and-see.exe -Algorithm SHA256).Hash",
             "",
@@ -85,5 +101,5 @@ jobs:
           Set-Content -Path notes.md -Value $lines -Encoding utf8
 
           gh release create "$tag" `
-            "$env:PUBLISH_EXE" "$env:PUBLISH_EXE.sha256" `
+            "$env:PUBLISH_EXE" "$env:PUBLISH_EXE.sha256" "$env:PUBLISH_GUI" "$env:PUBLISH_GUI.sha256" `
             --title "$tag" --notes-file notes.md --verify-tag

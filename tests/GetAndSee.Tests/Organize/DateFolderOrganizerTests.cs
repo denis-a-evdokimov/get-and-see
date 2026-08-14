@@ -129,6 +129,17 @@ public sealed class DateFolderOrganizerTests
     }
 
     [Theory]
+    [InlineData("CON.jpg", "_CON.jpg")]
+    [InlineData("nul ", "_nul")]
+    [InlineData("COM1.mov", "_COM1.mov")]
+    [InlineData("LPT9.", "_LPT9")]
+    [InlineData("CON.photo.jpg", "_CON.photo.jpg")]
+    public void Sanitizes_reserved_windows_device_names(string input, string expected)
+    {
+        DateFolderOrganizer.SanitizeFileName(input).ShouldBe(expected);
+    }
+
+    [Theory]
     [InlineData("/DCIM/100APPLE/IMG_0001.HEIC", "IMG_0001.HEIC")]
     [InlineData("IMG_0009.MOV", "IMG_0009.MOV")]
     public void Extracts_filename_from_remote_path(string path, string expected)

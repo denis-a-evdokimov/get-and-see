@@ -1,6 +1,7 @@
 using System.CommandLine;
 using System.Diagnostics;
 using System.Globalization;
+using GetAndSee.Application;
 using GetAndSee.Cli.Ui;
 using GetAndSee.Core.Device;
 using GetAndSee.Core.Errors;
@@ -84,10 +85,10 @@ internal static class CopyCommand
         command.Add(verifyHashOption);
         command.Add(OrganizeByOption);
         command.SetAction((parseResult, cancellationToken) =>
-            RunAsync(
+            RunSharedAsync(
                 parseResult.GetValue(destinationOption)!,
                 parseResult.GetValue(dryRunOption),
-                ToTimeout(parseResult.GetValue(readTimeoutOption)),
+                parseResult.GetValue(readTimeoutOption),
                 parseResult.GetValue(noDashboardOption),
                 parseResult.GetValue(verifyHashOption),
                 OrganizeSchemes.Parse(parseResult.GetValue(OrganizeByOption)!),
@@ -97,8 +98,134 @@ internal static class CopyCommand
         return command;
     }
 
+    private static async Task<int> RunSharedAsync(
+        string destination,
+        bool dryRun,
+        int readTimeoutSeconds,
+        bool noDashboard,
+        bool verifyHash,
+        OrganizeScheme requestedScheme,
+        bool schemeIsExplicit,
+        CancellationToken cancellationToken)
+    {
+        CopyRunService service;
+#if FAKE_DEVICE
+        if (GetAndSee.FakeDevice.FakeDeviceGate.IsActive)
+        {
+            service = new CopyRunService(
+                _ => GetAndSee.FakeDevice.FakeDeviceGate.TryCreate()
+                    ?? throw new InvalidOperationException("Fake device configuration is missing."),
+                requireDriverPreflight: false);
+        }
+        else
+#endif
+        {
+            service = new CopyRunService();
+        }
+
+        CliTransferEventSink sink = new(destination, dryRun, noDashboard || Console.IsOutputRedirected);
+        CopyRunResult result = await service.RunAsync(
+            new CopyRunOptions(destination, dryRun, readTimeoutSeconds, verifyHash, requestedScheme, schemeIsExplicit),
+            sink,
+            cancellationToken).ConfigureAwait(false);
+        return result.ExitCode;
+    }
+
     private static TimeSpan ToTimeout(int seconds) =>
         seconds > 0 ? TimeSpan.FromSeconds(seconds) : TimeSpan.Zero;
+
+    private sealed class CliTransferEventSink : ITransferEventSink
+    {
+        private readonly string requestedDestination;
+        private readonly bool dryRun;
+        private readonly bool noDashboard;
+        private bool progressLineOpen;
+
+        public CliTransferEventSink(string requestedDestination, bool dryRun, bool noDashboard)
+        {
+            this.requestedDestination = requestedDestination;
+            this.dryRun = dryRun;
+            this.noDashboard = noDashboard;
+        }
+
+        public void Publish(TransferEvent transferEvent)
+        {
+            switch (transferEvent)
+            {
+                case PhaseTransferEvent phase when phase.Phase == "connecting":
+                    Console.WriteLine("Connecting to iPhone…");
+                    break;
+                case PhaseTransferEvent phase when phase.Phase == "scanning":
+                    Console.WriteLine("Scanning /DCIM/ …");
+                    break;
+                case PhaseTransferEvent phase when phase.Phase == "copying":
+                    Console.WriteLine(phase.Message);
+                    break;
+                case DeviceTransferEvent device:
+                    Console.WriteLine($"Connected: {DescribeDevice(device.Device)}");
+                    break;
+                case ScanTransferEvent scan when scan.Complete:
+                    Console.WriteLine($"Found {scan.Files:N0} files ({ByteSize.Humanize(scan.Bytes)}).");
+                    break;
+                case PlannedFileTransferEvent planned:
+                    Console.WriteLine($"  would copy  → {planned.DestinationPath}");
+                    break;
+                case FileTransferEvent file when noDashboard:
+                    Console.WriteLine($"{file.Result.Status,-7} {file.Result.RelativeDestPath ?? file.Result.File.Path}");
+                    break;
+                case ProgressTransferEvent progress when !noDashboard:
+                    Console.Write($"\r{progress.Snapshot.ByteFraction,6:P1} · {ByteSize.Humanize((long)progress.Snapshot.CurrentBytesPerSecond)}/s · {progress.Snapshot.CurrentFileName,-32}");
+                    progressLineOpen = true;
+                    break;
+                case MessageTransferEvent message:
+                    WriteMessage(message);
+                    break;
+                case CompletedTransferEvent completed:
+                    WriteCompleted(completed.Result);
+                    break;
+            }
+        }
+
+        private void WriteCompleted(CopyRunResult result)
+        {
+            if (progressLineOpen)
+            {
+                Console.WriteLine();
+                progressLineOpen = false;
+            }
+            if (dryRun)
+            {
+                Console.WriteLine();
+                Console.WriteLine($"DRY RUN: would copy {result.Enumerated:N0} files to {Path.GetFullPath(requestedDestination)}.");
+                Console.WriteLine("No AFC read streams were opened and no files were written.");
+                return;
+            }
+
+            double megabytesPerSecond = result.Elapsed.TotalSeconds > 0
+                ? result.BytesCopied / 1024d / 1024d / result.Elapsed.TotalSeconds : 0;
+            Console.WriteLine();
+            AnsiConsole.Write(new Rule("[bold]Run summary[/]").LeftJustified());
+            Console.WriteLine($"Enumerated: {result.Enumerated:N0}");
+            Console.WriteLine($"Copied:     {result.Copied:N0} ({ByteSize.Humanize(result.BytesCopied)})");
+            Console.WriteLine($"Skipped:    {result.Skipped:N0} (already done)");
+            Console.WriteLine($"Failed:     {result.Failed:N0}");
+            Console.WriteLine($"Elapsed:    {FormatDuration(result.Elapsed)}  ({megabytesPerSecond.ToString("0.0", CultureInfo.InvariantCulture)} MB/s avg)");
+            Console.WriteLine($"Manifest:   {Path.Combine(result.Destination, TransferJournal.DatabaseFileName)}");
+            Console.WriteLine($"Summary:    {Path.Combine(result.Destination, SummaryWriter.FileName)}");
+            if (result.ExitCode == 0)
+            {
+                AnsiConsole.MarkupLine("[green]All files copied and verified.[/]");
+            }
+        }
+
+        private static void WriteMessage(MessageTransferEvent message)
+        {
+            string escaped = Markup.Escape(message.Message);
+            string color = message.Level.Equals("error", StringComparison.OrdinalIgnoreCase) ? "red" :
+                message.Level.Equals("warning", StringComparison.OrdinalIgnoreCase) ? "yellow" : "dim";
+            AnsiConsole.MarkupLine($"[{color}]{escaped}[/]");
+        }
+    }
 
 #if FAKE_DEVICE
     // Opt-in test seam — present ONLY in a FAKE_DEVICE build, never in a shipped binary. Lets the real CLI
@@ -183,8 +310,9 @@ internal static class CopyCommand
         }
 
         preflight.EnsureDestinationWritable(destination);
-        preflight.EnsureSufficientFreeSpace(destination, totalBytes);
+        preflight.EnsureSufficientFreeSpace(destination, CalculateRemainingBytes(destination, files));
 
+        using ArchiveOperationLock operationLock = ArchiveOperationLock.Acquire(destination);
         using TransferJournal journal = TransferJournal.Open(destination);
         DateTimeOffset runStartedAt = DateTimeOffset.UtcNow;
         if (device is not null)
@@ -365,6 +493,28 @@ internal static class CopyCommand
         JournalCounts counts = journal.CountByState();
         bool hasFiles = counts.Pending + counts.InProgress + counts.Done + counts.Failed > 0;
         return hasFiles ? OrganizeScheme.YearMonth : null;
+    }
+
+    internal static long CalculateRemainingBytes(string destination, IReadOnlyList<RemoteFile> files)
+    {
+        string databasePath = Path.Combine(destination, TransferJournal.DatabaseFileName);
+        if (!File.Exists(LongPath.ToExtended(databasePath)))
+        {
+            return files.Sum(static file => file.Size);
+        }
+
+        using TransferJournal journal = TransferJournal.OpenReadOnly(destination);
+        IReadOnlySet<FileIdentity> done = journal.GetDoneIdentities();
+        long remaining = 0;
+        foreach (RemoteFile file in files)
+        {
+            if (!done.Contains(new FileIdentity(file.Path, file.Size)))
+            {
+                remaining += file.Size;
+            }
+        }
+
+        return remaining;
     }
 
     /// <summary>

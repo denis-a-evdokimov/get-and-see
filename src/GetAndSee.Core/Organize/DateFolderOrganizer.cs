@@ -20,6 +20,12 @@ public sealed class DateFolderOrganizer
     public const string UnsortedFolder = "unsorted";
 
     private static readonly DateTime MinSaneDate = new(1990, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+    private static readonly HashSet<string> ReservedWindowsNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    };
 
     private readonly TimeProvider clock;
 
@@ -155,6 +161,14 @@ public sealed class DateFolderOrganizer
         }
 
         string sanitized = new string(buffer).Trim().TrimEnd('.', ' ');
-        return sanitized.Length == 0 ? "unnamed" : sanitized;
+        if (sanitized.Length == 0)
+        {
+            return "unnamed";
+        }
+
+        // Win32 treats a DOS device token before the first dot as reserved even with extensions
+        // (for example CON.photo.jpg), so checking only the final extension is insufficient.
+        string stem = sanitized.Split('.', 2)[0].TrimEnd(' ');
+        return ReservedWindowsNames.Contains(stem) ? "_" + sanitized : sanitized;
     }
 }

@@ -471,6 +471,21 @@ public sealed class TransferJournal : IDisposable
         return result;
     }
 
+    /// <summary>Returns completed source identities for a read-only remaining-space estimate.</summary>
+    public IReadOnlySet<FileIdentity> GetDoneIdentities()
+    {
+        HashSet<FileIdentity> result = new();
+        using SqliteCommand command = CreateCommand(
+            "SELECT source_path, source_size FROM files WHERE state = 'done';");
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            result.Add(new FileIdentity(reader.GetString(0), reader.GetInt64(1)));
+        }
+
+        return result;
+    }
+
     /// <summary>Counts files in each state.</summary>
     /// <returns>A snapshot of per-state counts.</returns>
     public JournalCounts CountByState()
@@ -721,6 +736,35 @@ public sealed class TransferJournal : IDisposable
         return new RunsSummary(total, first, latest, copied, skipped, failed, elapsed);
     }
 
+    /// <summary>Reads the most recent run records for archive-history presentation.</summary>
+    /// <param name="limit">Maximum rows to return.</param>
+    public IReadOnlyList<RunRecord> ReadRecentRuns(int limit = 20)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
+        var rows = new List<RunRecord>();
+        if (!TableExists("runs"))
+        {
+            return rows;
+        }
+
+        using SqliteCommand command = CreateCommand(
+            "SELECT started_at, finished_at, command, copied, skipped, failed, exit_code " +
+            "FROM runs ORDER BY id DESC LIMIT $limit;");
+        command.Parameters.AddWithValue("$limit", limit);
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            rows.Add(new RunRecord(
+                ParseIso(reader.GetString(0)) ?? DateTimeOffset.MinValue,
+                reader.IsDBNull(1) ? null : ParseIso(reader.GetString(1)),
+                reader.IsDBNull(2) ? "copy" : reader.GetString(2),
+                (int)reader.GetInt64(3), (int)reader.GetInt64(4), (int)reader.GetInt64(5),
+                reader.IsDBNull(6) ? null : (int)reader.GetInt64(6)));
+        }
+
+        return rows;
+    }
+
     private void Execute(string sql)
     {
         using SqliteCommand command = CreateCommand(sql);
@@ -786,6 +830,9 @@ public sealed class TransferJournal : IDisposable
 /// <param name="Failed">Files that failed and may be retried.</param>
 public sealed record JournalCounts(long Pending, long InProgress, long Done, long Failed);
 
+/// <summary>A source-side file identity used by resume and free-space planning.</summary>
+public sealed record FileIdentity(string SourcePath, long SourceSize);
+
 /// <summary>A single completed-file row from the <c>manifest</c> view.</summary>
 /// <param name="DestPath">Destination path relative to the root.</param>
 /// <param name="SizeBytes">File size in bytes.</param>
@@ -849,3 +896,13 @@ public sealed record RunsSummary(
     int LastSkipped,
     int LastFailed,
     TimeSpan LastElapsed);
+
+/// <summary>A persisted copy/reorganize run shown in archive history.</summary>
+public sealed record RunRecord(
+    DateTimeOffset StartedAt,
+    DateTimeOffset? FinishedAt,
+    string Command,
+    int Copied,
+    int Skipped,
+    int Failed,
+    int? ExitCode);

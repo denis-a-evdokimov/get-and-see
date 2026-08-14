@@ -85,15 +85,19 @@ internal static class ReorganizeCommand
 
         try
         {
+            if (dryRun)
+            {
+                using TransferJournal readOnlyJournal = TransferJournal.OpenReadOnly(destination);
+                Reorganizer previewer = new(readOnlyJournal, new DateFolderOrganizer(), destination);
+                ReorganizePlan preview = previewer.Plan(target);
+                RenderDryRun(console, preview, target);
+                return 0;
+            }
+
+            using ArchiveOperationLock operationLock = ArchiveOperationLock.Acquire(destination);
             using TransferJournal journal = TransferJournal.Open(destination);
             Reorganizer reorganizer = new(journal, new DateFolderOrganizer(), destination);
             ReorganizePlan plan = reorganizer.Plan(target);
-
-            if (dryRun)
-            {
-                RenderDryRun(console, plan, target);
-                return 0;
-            }
 
             ReorganizeReport report = reorganizer.Execute(plan, cancellationToken);
             RenderReport(console, report);

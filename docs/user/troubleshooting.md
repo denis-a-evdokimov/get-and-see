@@ -1,5 +1,12 @@
 # Troubleshooting
 
+## The GUI worker stopped but the window stayed open
+
+This is expected after a proven cable disconnect. Exit code 3 belongs to the isolated transfer worker;
+reconnect and unlock the iPhone, then start the same destination again to resume. A normal Stop request
+settles as exit code 130. If the GUI itself will not open, confirm you downloaded the self-contained
+`get-and-see-gui.exe` for win-x64 rather than a framework-dependent development build.
+
 Common failure modes, the **exact message** `get-and-see` prints, and how to fix each. Every error here
 is recoverable — the tool never leaves your iPhone or a half-written file in a bad state, and re-running
 the same `copy` command resumes from where it stopped.

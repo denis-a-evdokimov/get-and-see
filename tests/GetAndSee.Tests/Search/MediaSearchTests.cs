@@ -115,6 +115,15 @@ public sealed class MediaSearchTests : IDisposable
         Find(new MediaSearchCriteria(Camera: "Nikon")).ShouldBeEmpty();
     }
 
+    [Fact]
+    public void Date_filter_compares_the_display_calendar_day_not_the_utc_instant()
+    {
+        ManifestSearchRow row = new("2024-01/photo.jpg", new DateTimeOffset(2024, 1, 1, 0, 15, 0, TimeSpan.FromHours(3)), 1, null, null, null, null);
+        MediaSearch.Find([row], new MediaSearchCriteria(
+            From: new DateTimeOffset(2024, 1, 1, 0, 0, 0, TimeSpan.Zero),
+            To: new DateTimeOffset(2024, 1, 1, 0, 0, 0, TimeSpan.Zero))).Count.ShouldBe(1);
+    }
+
     private IReadOnlyList<string> Find(MediaSearchCriteria criteria)
     {
         using TransferJournal journal = TransferJournal.OpenReadOnly(dir.Path);

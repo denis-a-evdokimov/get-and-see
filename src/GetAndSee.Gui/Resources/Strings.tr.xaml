@@ -1,0 +1,24 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+  <sys:String x:Key="AppTitle">get-and-see · iPhone Arşivi</sys:String>
+  <sys:String x:Key="Transfer">Aktarım</sys:String><sys:String x:Key="Archive">Arşiv</sys:String>
+  <sys:String x:Key="Search">Arama</sys:String><sys:String x:Key="Reorganize">Yeniden düzenle</sys:String><sys:String x:Key="Settings">Ayarlar</sys:String>
+  <sys:String x:Key="Destination">Hedef arşiv klasörü</sys:String><sys:String x:Key="Browse">Seç…</sys:String>
+  <sys:String x:Key="Layout">Klasör düzeni</sys:String><sys:String x:Key="Hash">Kopyalamayı SHA-256 ile doğrula</sys:String>
+  <sys:String x:Key="Timeout">Okuma zaman aşımı (saniye)</sys:String><sys:String x:Key="DryRun">Önizleme (dosya yazma)</sys:String>
+  <sys:String x:Key="Start">Aktarımı başlat</sys:String><sys:String x:Key="Stop">Durdur</sys:String><sys:String x:Key="StartingTransfer">Aktarım başlatılıyor…</sys:String>
+  <sys:String x:Key="Overall">Genel ilerleme</sys:String><sys:String x:Key="Current">Mevcut dosya</sys:String>
+  <sys:String x:Key="Refresh">Yenile</sys:String><sys:String x:Key="Files">Dosya</sys:String><sys:String x:Key="TotalSize">Toplam boyut</sys:String>
+  <sys:String x:Key="Photos">Fotoğraf</sys:String><sys:String x:Key="Videos">Video</sys:String><sys:String x:Key="Other">Diğer</sys:String>
+  <sys:String x:Key="Runs">Çalışma sayısı</sys:String><sys:String x:Key="LastRun">Son çalışma</sys:String><sys:String x:Key="Devices">Cihazlar</sys:String>
+  <sys:String x:Key="From">Başlangıç tarihi</sys:String><sys:String x:Key="To">Bitiş tarihi</sys:String><sys:String x:Key="Type">Tür</sys:String>
+  <sys:String x:Key="Camera">Kamera</sys:String><sys:String x:Key="MinMb">En az MB</sys:String><sys:String x:Key="MaxMb">En çok MB</sys:String><sys:String x:Key="Gps">Yalnız GPS</sys:String>
+  <sys:String x:Key="OpenFolder">Klasörde göster</sys:String><sys:String x:Key="CurrentLayout">Mevcut düzen</sys:String><sys:String x:Key="TargetLayout">Hedef düzen</sys:String>
+  <sys:String x:Key="PreviewMoves">Taşımaları önizle</sys:String><sys:String x:Key="ApplyMoves">Onayla ve uygula</sys:String>
+  <sys:String x:Key="Language">Dil</sys:String>
+  <sys:String x:Key="Ready">Hazır</sys:String><sys:String x:Key="Events">Olay günlüğü</sys:String>
+  <sys:String x:Key="CountsLabel">Kopyalanan / atlanan / başarısız: </sys:String>
+  <sys:String x:Key="Options">Seçenekler</sys:String><sys:String x:Key="History">Çalışma geçmişi</sys:String>
+  <sys:String x:Key="Started">Başlangıç</sys:String><sys:String x:Key="Command">İşlem</sys:String><sys:String x:Key="Copied">Kopyalanan</sys:String><sys:String x:Key="Skipped">Atlanan</sys:String><sys:String x:Key="Failed">Başarısız</sys:String><sys:String x:Key="Exit">Çıkış</sys:String>
+  <sys:String x:Key="PathLabel">Yol</sys:String><sys:String x:Key="Date">Tarih</sys:String><sys:String x:Key="Bytes">Bayt</sys:String><sys:String x:Key="Source">Kaynak</sys:String><sys:String x:Key="Target">Hedef</sys:String>
+  <sys:String x:Key="PrivacyNote">Yerel olarak yalnız arayüz tercihleri, pencere durumu, son hedef ve gelişmiş aktarım seçenekleri saklanır.</sys:String>
+</ResourceDictionary>
